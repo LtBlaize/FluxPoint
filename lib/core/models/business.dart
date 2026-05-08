@@ -6,7 +6,8 @@ enum BusinessType {
   restaurant('restaurant'),
   retail('retail'),
   cafe('cafe'),
-  bakery('bakery');
+  bar('bar'),
+  other('other');
 
   final String value;
   const BusinessType(this.value);
@@ -20,23 +21,26 @@ enum BusinessType {
         BusinessType.restaurant => 'Restaurant',
         BusinessType.retail     => 'Retail Store',
         BusinessType.cafe       => 'Café',
-        BusinessType.bakery     => 'Bakery',
+        BusinessType.bar        => 'Bar',
+        BusinessType.other      => 'Other',
       };
 
   bool get isRestaurant =>
       this == BusinessType.restaurant ||
       this == BusinessType.cafe ||
-      this == BusinessType.bakery;
+      this == BusinessType.bar;
 
   bool get isRetail => this == BusinessType.retail;
 }
 
 // ── SubscriptionPlan enum ─────────────────────────────────────────────────────
+// Matches DB enum: free, basic, pro, enterprise
 
 enum SubscriptionPlan {
   free('free'),
   basic('basic'),
-  premium('premium');
+  pro('pro'),
+  enterprise('enterprise');
 
   final String value;
   const SubscriptionPlan(this.value);
@@ -48,9 +52,10 @@ enum SubscriptionPlan {
       );
 
   String get displayName => switch (this) {
-        SubscriptionPlan.free    => 'Free',
-        SubscriptionPlan.basic   => 'Basic',
-        SubscriptionPlan.premium => 'Premium',
+        SubscriptionPlan.free       => 'Free',
+        SubscriptionPlan.basic      => 'Basic',
+        SubscriptionPlan.pro        => 'Pro',
+        SubscriptionPlan.enterprise => 'Enterprise',
       };
 }
 
@@ -90,39 +95,37 @@ class Business {
   factory Business.fromMap(Map<String, dynamic> map) => Business(
         id: map['id'] as String,
         name: map['name'] as String,
-        businessType:
-            BusinessType.fromString(map['business_type'] as String),
+        businessType: BusinessType.fromString(map['business_type'] as String),
         subscriptionPlan: SubscriptionPlan.fromString(
             map['subscription_plan'] as String? ?? 'free'),
-        logoUrl: map['logo_url'] as String?,
-        address: map['address'] as String?,
-        phone: map['phone'] as String?,
-        email: map['email'] as String?,
-        currency: map['currency'] as String? ?? 'PHP',
-        timezone: map['timezone'] as String? ?? 'Asia/Manila',
-        isActive: map['is_active'] as bool? ?? true,
+        logoUrl:  map['logo_url']  as String?,
+        address:  map['address']   as String?,
+        phone:    map['phone']     as String?,
+        email:    map['email']     as String?,
+        currency: map['currency']  as String? ?? 'PHP',
+        timezone: map['timezone']  as String? ?? 'Asia/Manila',
+        isActive: map['is_active'] as bool?   ?? true,
         createdAt: DateTime.parse(map['created_at'] as String),
         updatedAt: DateTime.parse(map['updated_at'] as String),
       );
 
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'name': name,
-        'business_type': businessType.value,
+        'id':                id,
+        'name':              name,
+        'business_type':     businessType.value,
         'subscription_plan': subscriptionPlan.value,
-        'logo_url': logoUrl,
-        'address': address,
-        'phone': phone,
-        'email': email,
-        'currency': currency,
-        'timezone': timezone,
-        'is_active': isActive,
-        'created_at': createdAt.toIso8601String(),
-        'updated_at': updatedAt.toIso8601String(),
+        'logo_url':          logoUrl,
+        'address':           address,
+        'phone':             phone,
+        'email':             email,
+        'currency':          currency,
+        'timezone':          timezone,
+        'is_active':         isActive,
+        'created_at':        createdAt.toIso8601String(),
+        'updated_at':        updatedAt.toIso8601String(),
       };
 
   Business copyWith({
-    String? id,
     String? name,
     BusinessType? businessType,
     SubscriptionPlan? subscriptionPlan,
@@ -133,23 +136,22 @@ class Business {
     String? currency,
     String? timezone,
     bool? isActive,
-    DateTime? createdAt,
     DateTime? updatedAt,
   }) =>
       Business(
-        id: id ?? this.id,
-        name: name ?? this.name,
-        businessType: businessType ?? this.businessType,
+        id:               id,
+        name:             name             ?? this.name,
+        businessType:     businessType     ?? this.businessType,
         subscriptionPlan: subscriptionPlan ?? this.subscriptionPlan,
-        logoUrl: logoUrl ?? this.logoUrl,
-        address: address ?? this.address,
-        phone: phone ?? this.phone,
-        email: email ?? this.email,
-        currency: currency ?? this.currency,
-        timezone: timezone ?? this.timezone,
-        isActive: isActive ?? this.isActive,
-        createdAt: createdAt ?? this.createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
+        logoUrl:          logoUrl          ?? this.logoUrl,
+        address:          address          ?? this.address,
+        phone:            phone            ?? this.phone,
+        email:            email            ?? this.email,
+        currency:         currency         ?? this.currency,
+        timezone:         timezone         ?? this.timezone,
+        isActive:         isActive         ?? this.isActive,
+        createdAt:        createdAt,
+        updatedAt:        updatedAt        ?? this.updatedAt,
       );
 
   @override

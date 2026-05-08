@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/shift.dart';
 import '../services/shift_service.dart';
 import '../providers/staff_provider.dart';          // ← activeStaffProvider lives here
-import '../../features/auth/auth_provider.dart';    // ← profileProvider lives here
+import '../providers/app_context_provider.dart';
 
 // ── Current open shift for the active staff member ────────────────────────────
 
@@ -15,31 +15,27 @@ final currentShiftProvider =
 class CurrentShiftNotifier extends AsyncNotifier<CashierShift?> {
   @override
   Future<CashierShift?> build() async {
-    final profile = ref.watch(profileProvider).value;
-    if (profile == null) return null;
-    final businessId = profile.businessId;
-    if (businessId == null) return null;
-
+    final ctx = ref.watch(appContextProvider);
+    if (ctx == null) return null;
     final staff = ref.watch(activeStaffProvider);
     if (staff == null) return null;
 
     final shift = await ref.read(shiftServiceProvider).getOpenShift(
-          businessId: businessId,
-          staffId: staff.id,
-        );
+      businessId: ctx.businessId,
+      staffId: staff.id,
+    );
     if (shift == null) return null;
     return ref.read(shiftServiceProvider).withLiveTotals(shift);
   }
 
   Future<void> openShift({required double openingCash}) async {
-    final profile = ref.read(profileProvider).value!;
+    final ctx = ref.read(appContextProvider)!;
     final staff = ref.read(activeStaffProvider)!;
-    final businessId = profile.businessId!;
 
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
       return ref.read(shiftServiceProvider).openShift(
-            businessId: businessId,
+            businessId: ctx.businessId,
             staffId: staff.id,
             staffName: staff.name,
             openingCash: openingCash,

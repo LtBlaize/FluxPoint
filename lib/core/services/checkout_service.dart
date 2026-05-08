@@ -10,10 +10,10 @@ import '../services/connectivity_service.dart';
 import '../services/local_db_service.dart';
 import '../../features/auth/auth_provider.dart';
 import '../../features/tables/table_provider.dart';
-import '../../features/settings/settings_provider.dart';
 import 'reciept_service.dart';
 import 'thermal_print_service.dart';
 import '../services/sync_queue_service.dart'; 
+import '../providers/app_context_provider.dart';
 
 final checkoutServiceProvider = Provider<CheckoutService>((ref) {
   return CheckoutService(ref);
@@ -59,10 +59,11 @@ class CheckoutService {
     String? tableNumber,
     String? roomName,
   }) async {
-    final profile = _ref.read(profileProvider).asData?.value;
-    if (profile?.businessId == null) {
-      return CheckoutResult.error('No business profile found.');
-    }
+    final ctx = _ref.read(appContextProvider);
+if (ctx == null) {
+  return CheckoutResult.error('No active business selected.');
+}
+final profile = _ref.read(profileProvider).asData?.value;
 
     // Validate reference number for non-cash payments
     if (payNow &&
@@ -78,8 +79,7 @@ class CheckoutService {
     final selectedTableName = _ref.read(tableProvider).selectedTableName;
 
     // Read tax rate from business config
-    final config = _ref.read(businessConfigProvider);
-    final taxRate = config?.taxRate ?? 0.0;
+    final taxRate = ctx.activeConfig.taxRate;
 
     // Resolve cashier ID from active staff session
     final activeStaff = _ref.read(activeStaffProvider);
@@ -111,7 +111,7 @@ class CheckoutService {
             }
           } catch (e) {
             debugPrint('[Checkout] Stock check failed, using local cache: $e');
-            final cached = await local.getProducts(profile!.businessId!);
+            final cached = await local.getProducts(ctx.businessId);
             final p =
                 cached.where((p) => p.id == item.product.id).firstOrNull;
             if (p != null &&
@@ -125,7 +125,7 @@ class CheckoutService {
           }
         }
       } else {
-        final cached = await local.getProducts(profile!.businessId!);
+        final cached = await local.getProducts(ctx.businessId);
         for (final item in items) {
           if (!item.product.trackInventory) continue;
           final p =
@@ -143,7 +143,7 @@ class CheckoutService {
       String? tableUuid;
       if (isRestaurant && selectedTableName != null) {
         tableUuid = await resolveTableUuid(
-          businessId: profile!.businessId!,
+          businessId: ctx.businessId,
           tableNumber: selectedTableName,
         );
         if (tableUuid == null && _isOnline) {
@@ -153,7 +153,7 @@ class CheckoutService {
       }
 
       order = await service.placeOrder(
-        businessId: profile!.businessId!,
+        businessId: ctx.businessId,
         items: items,
         tableId: tableUuid,
         notes: null,
@@ -168,7 +168,7 @@ class CheckoutService {
             final client = _ref.read(supabaseClientProvider);
             await client.from('kitchen_tickets').insert({
               'order_id': order.id,
-              'business_id': profile.businessId,
+              'business_id': ctx.businessId,
               'status': 'queued',
             });
           } catch (e) {
@@ -180,7 +180,7 @@ class CheckoutService {
               recordId: order.id,
               payload: {
                 'order_id': order.id,
-                'business_id': profile.businessId,
+                'business_id': ctx.businessId,
                 'status': 'queued',
               },
             );
@@ -192,7 +192,7 @@ class CheckoutService {
             recordId: order.id,
             payload: {
               'order_id': order.id,
-              'business_id': profile.businessId,
+              'business_id': ctx.businessId,
               'status': 'queued',
             },
           );
@@ -245,7 +245,7 @@ class CheckoutService {
         final businessRow = await client
             .from('businesses')
             .select('name, address, phone, email')
-            .eq('id', profile!.businessId!)
+            .eq('id', ctx.businessId)
             .maybeSingle();
         businessName = businessRow?['name'] as String? ?? 'My Business';
         businessAddress = businessRow?['address'] as String?;

@@ -1,8 +1,18 @@
 // lib/main.dart
+//
+// Changes from the old version:
+//   • After login, routes to /business-select instead of /pos directly
+//   • On re-launch with a saved session AND a saved branchId in prefs,
+//     tries to restore context silently and go straight to /pos
+//   • On logout, calls appContextProvider.notifier.clearContext()
+//   • Removed profile?.business?.id SharedPreferences write from here
+//     (now handled by AppContextNotifier.selectBranch)
+
 import 'dart:io';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -10,6 +20,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'config/app_router.dart';
+import 'core/providers/app_context_provider.dart';
 import 'core/providers/lan_orders_notifier.dart';
 import 'core/services/connectivity_service.dart';
 import 'core/services/lan_client_service.dart';
@@ -17,23 +28,23 @@ import 'core/services/lan_server_service.dart';
 import 'core/services/local_db_service.dart';
 import 'core/services/sync_queue_service.dart';
 import 'features/auth/auth_provider.dart';
-import 'features/auth/register_screen.dart'; // for pendingUserIdProvider
 
-// ── Device role ────────────────────────────────────────────────────────────────
+// ── Device role ───────────────────────────────────────────────────────────────
+
 final deviceRoleProvider = StateProvider<DeviceRole>((ref) => DeviceRole.pos);
 
 enum DeviceRole { pos, kitchen }
 
-// ── Entry point ────────────────────────────────────────────────────────────────
+// ── Entry point ───────────────────────────────────────────────────────────────
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  if (!kIsWeb &&
-      (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+  if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
   }
+
   await dotenv.load(fileName: 'assets/.env');
 
   await Supabase.initialize(
@@ -45,9 +56,7 @@ Future<void> main() async {
     ),
   );
 
-  // FIX 1: Only sign out on real auth errors (deleted account, revoked token).
-  // Previously this caught ALL exceptions including network timeouts, which
-  // caused the app to sign out users whenever the device was offline at boot.
+  // Only sign out on real auth errors — not on network timeouts (same as before)
   final existingSession = Supabase.instance.client.auth.currentSession;
   if (existingSession != null) {
     try {
@@ -57,11 +66,9 @@ Future<void> main() async {
         await Supabase.instance.client.auth.signOut();
       }
     } on AuthException catch (e) {
-      // Only sign out for real auth errors (deleted account, revoked token)
       debugPrint('[Boot] Auth error ($e) — signing out');
       await Supabase.instance.client.auth.signOut();
     } catch (e) {
-      // Network timeout, no internet, etc. — KEEP the session, do NOT sign out
       debugPrint('[Boot] Network error during session check ($e) — keeping session');
     }
   }
@@ -82,9 +89,12 @@ Future<void> main() async {
   final isKitchen = role == DeviceRole.kitchen;
 
   if (isPos) {
-    final businessId = prefs.getString('business_id') ?? '';
-    if (businessId.isNotEmpty) {
-      await container.read(localDbServiceProvider).clearStaleData(businessId);
+    // Use saved branchId for stale data pruning if available, fall back to businessId
+    final branchId   = prefs.getString('active_branch_id') ?? '';
+    final businessId = prefs.getString('active_business_id') ?? '';
+    final pruneKey   = branchId.isNotEmpty ? branchId : businessId;
+    if (pruneKey.isNotEmpty) {
+      await container.read(localDbServiceProvider).clearStaleData(pruneKey);
     }
   }
 
@@ -108,15 +118,30 @@ Future<void> main() async {
       final reachable =
           await container.read(connectivityServiceProvider).probeLan(cachedIp);
       if (reachable) {
-        final businessId = prefs.getString('business_id') ?? '';
+        final businessId = prefs.getString('active_business_id') ?? '';
         container.read(kitchenStateProvider.notifier).connect(businessId);
         debugPrint('[Boot] Kitchen — LAN client connected to $cachedIp');
       }
     }
   }
 
-  final String initialRoute =
-      Supabase.instance.client.auth.currentSession != null ? '/pos' : '/login';
+  // ── Determine initial route ────────────────────────────────────────────────
+  // • No session          → /login
+  // • Session + no branch → /business-select  (let user pick)
+  // • Session + branch    → /pos (BusinessProvider will restore context)
+  final hasSession  = Supabase.instance.client.auth.currentSession != null;
+  final savedBranch = prefs.getString('active_branch_id');
+  final String initialRoute;
+
+  if (!hasSession) {
+    initialRoute = '/login';
+  } else if (savedBranch != null && savedBranch.isNotEmpty) {
+    // Context will be restored by BusinessProvider watching savedSelectionProvider.
+    // If restoration fails (branch deleted, etc.) it redirects to /business-select.
+    initialRoute = '/pos';
+  } else {
+    initialRoute = '/business-select';
+  }
 
   debugPrint('[Boot] savedRole: $savedRole  initialRoute: $initialRoute');
 
@@ -128,7 +153,7 @@ Future<void> main() async {
   );
 }
 
-// ── Root app ───────────────────────────────────────────────────────────────────
+// ── Root app ──────────────────────────────────────────────────────────────────
 
 class MyApp extends ConsumerStatefulWidget {
   final String initialRoute;
@@ -152,82 +177,64 @@ class _MyAppState extends ConsumerState<MyApp> {
         return;
       }
 
-        final previousUser = previous?.asData?.value;
-        final currentUser  = next.asData?.value;
+      final previousUser = previous?.asData?.value;
+      final currentUser  = next.asData?.value;
 
-        // No real change in user identity — skip
-        if (previousUser?.id == currentUser?.id) return;
+      if (previousUser?.id == currentUser?.id) return;
+      if (_isNavigating) return;
+      _isNavigating = true;
 
-        // Guard: only one navigation in flight at a time
-        if (_isNavigating) return;
-        _isNavigating = true; // FIX: was 'isNavigating' (missing underscore)
+      final nav = router.navigatorKey.currentState;
+      if (nav == null) {
+        _isNavigating = false;
+        return;
+      }
 
-        final nav = router.navigatorKey.currentState;
-        if (nav == null) {
-          _isNavigating = false;
-          return;
-        }
+      try {
+        if (currentUser == null) {
+          // ── Signed out ───────────────────────────────────────────────────
+          await ref.read(appContextProvider.notifier).clearContext();
 
-        try {
-          if (currentUser == null) {
-            // ── Signed out ─────────────────────────────────────────────────
-            final isAlreadyOnLogin = nav.canPop() == false &&
-                ModalRoute.of(nav.context)?.settings.name == '/login';
+          final isAlreadyOnLogin = nav.canPop() == false &&
+              ModalRoute.of(nav.context)?.settings.name == '/login';
 
-            if (!isAlreadyOnLogin) {
-              debugPrint('[Auth] Signed out → /login');
-              nav.pushNamedAndRemoveUntil('/login', (_) => false);
-            } else {
-              debugPrint('[Auth] Signed out → already on /login, skipping push');
-            }
-
-          } else {
-            // ── Signed in ──────────────────────────────────────────────────
-            debugPrint('[Auth] Signed in: ${currentUser.id} → checking registration state');
-
-            final isPendingRegistration = ref.read(pendingUserIdProvider) != null;
-            if (isPendingRegistration) {
-              debugPrint('[Auth] Mid-registration — skipping navigation, waiting for completeRegistration()');
-              return;
-            }
-
-            debugPrint('[Auth] Signed in: ${currentUser.id} → loading profile');
-
-            try {
-              final profile = await ref.read(profileProvider.future);
-
-              if (profile?.business?.id != null) {
-                final prefs = await SharedPreferences.getInstance();
-                await prefs.setString('business_id', profile!.business!.id);
-              }
-
-              final prefs        = await SharedPreferences.getInstance();
-              final savedRole    = prefs.getString('device_role');
-              final isRestaurant = profile?.businessType?.isRestaurant ?? false;
-
-              if (savedRole == null && isRestaurant) {
-                debugPrint('[Auth] Restaurant first launch → /role-select');
-                nav.pushNamedAndRemoveUntil('/role-select', (_) => false);
-              } else {
-                if (savedRole == null) {
-                  await prefs.setString('device_role', DeviceRole.pos.name);
-                  ref.read(deviceRoleProvider.notifier).state = DeviceRole.pos;
-                }
-                debugPrint('[Auth] → /pos');
-                nav.pushNamedAndRemoveUntil('/pos', (_) => false);
-              }
-            } catch (e) {
-              debugPrint('[Auth] Profile load error: $e — falling back to /pos');
-              nav.pushNamedAndRemoveUntil('/pos', (_) => false);
-            }
+          if (!isAlreadyOnLogin) {
+            debugPrint('[Auth] Signed out → /login');
+            nav.pushNamedAndRemoveUntil('/login', (_) => false);
           }
-        } finally {
-          _isNavigating = false; // FIX: was 'isNavigating' (missing underscore)
-        }
-      },
-    );
+        } else {
+          // ── Signed in ────────────────────────────────────────────────────
+          debugPrint('[Auth] Signed in: ${currentUser.id}');
 
-    // ── Sync toast ─────────────────────────────────────────────────────────
+          final isPendingRegistration = ref.read(pendingUserIdProvider) != null;
+          if (isPendingRegistration) {
+            debugPrint('[Auth] Mid-registration — skipping navigation');
+            return;
+          }
+
+          // Check if there's a saved branch to restore from
+          final prefs      = await SharedPreferences.getInstance();
+          final savedBranch = prefs.getString('active_branch_id');
+
+          if (savedBranch != null && savedBranch.isNotEmpty) {
+            // BusinessProvider will restore the full context and the router
+            // will automatically get featureManager once appContextProvider
+            // becomes non-null. Navigate to /pos — it will show a loading
+            // spinner until context is ready (handled in POSScreen).
+            debugPrint('[Auth] Signed in with saved branch → /pos (restoring context)');
+            nav.pushNamedAndRemoveUntil('/pos', (_) => false);
+          } else {
+            // Fresh login or branch was cleared — go through selector flow
+            debugPrint('[Auth] Signed in, no saved branch → /business-select');
+            nav.pushNamedAndRemoveUntil('/business-select', (_) => false);
+          }
+        }
+      } finally {
+        _isNavigating = false;
+      }
+    });
+
+    // ── Sync toast (unchanged) ────────────────────────────────────────────────
     ref.listen<DateTime?>(syncCompleteProvider, (prev, next) {
       if (next == null) return;
       final ctx = router.navigatorKey.currentContext;
@@ -245,8 +252,7 @@ class _MyAppState extends ConsumerState<MyApp> {
           duration: const Duration(seconds: 3),
           behavior: SnackBarBehavior.floating,
           margin: const EdgeInsets.all(16),
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         ),
       );
     });
@@ -260,13 +266,13 @@ class _MyAppState extends ConsumerState<MyApp> {
         fontFamily: 'Inter',
       ),
       navigatorKey: router.navigatorKey,
-      initialRoute: widget.initialRoute, // FIX: was 'initialRoute', must be 'widget.initialRoute'
+      initialRoute: widget.initialRoute,
       onGenerateRoute: router.onGenerateRoute,
     );
   }
 }
 
-// ── Helpers ────────────────────────────────────────────────────────────────────
+// ── Helpers (unchanged) ───────────────────────────────────────────────────────
 
 Future<String?> _getLocalIp() async {
   try {

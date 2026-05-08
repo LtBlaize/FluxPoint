@@ -14,17 +14,18 @@ import '../services/local_db_service.dart';
 import '../services/sync_queue_service.dart';
 import '../../features/auth/auth_provider.dart';
 import 'product_provider.dart';
+import '../providers/app_context_provider.dart';
+
 
 // ── Live / cached order stream ────────────────────────────────────────────────
 
 final ordersStreamProvider = StreamProvider<List<Order>>((ref) async* {
-  final profile = await ref.watch(profileProvider.future);
-  if (profile?.businessId == null) {
-    yield [];
-    return;
-  }
-
-  final businessId = profile!.businessId!;
+ final ctx = ref.watch(appContextProvider);
+if (ctx == null) {
+  yield [];
+  return;
+}
+final businessId = ctx.businessId;
   final local = ref.read(localDbServiceProvider);
 
   final cached = await local.getOrders(businessId);
@@ -413,8 +414,7 @@ class OrderService {
       }
     }
 
-    final profile = await _ref.read(profileProvider.future);
-    final businessId = profile?.businessId ?? '';
+    final businessId = _ref.read(appContextProvider)?.businessId ?? '';
     final orders = await _local.getOrders(businessId);
     final cached = orders.where((o) => o.id == orderId).firstOrNull;
     if (cached != null) return cached;

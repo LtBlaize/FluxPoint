@@ -1,35 +1,44 @@
 // lib/config/app_router.dart
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../core/providers/role_permissions_provider.dart';   // ADD
-import '../core/providers/staff_provider.dart';              // ADD
-import '../core/models/staff.dart';                          // ADD
+
+import '../core/models/staff.dart';
+import '../core/providers/app_context_provider.dart';
+import '../core/providers/role_permissions_provider.dart';
+import '../core/providers/staff_provider.dart';
 import '../core/services/feature_manager.dart';
 import '../features/auth/auth_provider.dart';
+import '../features/auth/business_type_screen.dart';
 import '../features/auth/login_screen.dart';
 import '../features/auth/register_screen.dart';
-import '../features/auth/business_type_screen.dart';
-import '../features/pos/pos_screen.dart';
+import '../features/auth/role_selection_screen.dart';
+import '../features/branch_selector/branch_selector_screen.dart';
+import '../features/business_selector/business_selector_screen.dart';
+import '../features/credits/credits_screen.dart';
 import '../features/inventory/inventory_screen.dart';
 import '../features/kitchen/kitchen_screen.dart';
 import '../features/orders/orders_screen.dart';
-import '../features/credits/credits_screen.dart';
-import '../features/auth/role_selection_screen.dart';
+import '../features/pos/pos_screen.dart';
 import '../features/settings/settings_screen.dart';
 
+// ── Provider ──────────────────────────────────────────────────────────────────
+
 final appRouterProvider = Provider<AppRouter>((ref) {
-  final featureManager = ref.watch(featureManagerProvider);
-  return AppRouter(featureManager, ref);   // pass ref
+  final config         = ref.watch(appContextProvider)?.activeConfig;
+  final featureManager = config != null ? FeatureManager.fromConfig(config) : null;
+  return AppRouter(featureManager, ref);
 });
+
+// ── Router ────────────────────────────────────────────────────────────────────
 
 class AppRouter {
   final FeatureManager? featureManager;
-  final Ref _ref;                          // ADD
+  final Ref _ref;
   final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
-  AppRouter(this.featureManager, this._ref);   // ADD _ref
+  AppRouter(this.featureManager, this._ref);
 
-  // Tab → route mapping for permission checks
   static const _tabForRoute = <String, String>{
     '/pos':       'pos',
     '/orders':    'orders',
@@ -41,12 +50,10 @@ class AppRouter {
     '/settings':  'settings',
   };
 
-  /// Returns true if the currently active staff member can access [tab].
   bool _canAccessTab(String tab) {
     final staff = _ref.read(activeStaffProvider);
     if (staff == null) return false;
-    if (staff.role == StaffRole.owner) return true;   // owner always can
-
+    if (staff.role == StaffRole.owner) return true;
     final perms = _ref.read(rolePermissionsProvider).value ?? {};
     return perms[staff.role.value]?.contains(tab) ?? false;
   }
@@ -54,18 +61,27 @@ class AppRouter {
   Route<dynamic> onGenerateRoute(RouteSettings settings) {
     final name = settings.name;
 
-    // ── Auth routes (always accessible) ──────────────────────────────────────
-    if (name == '/login')         return _route(const LoginScreen());
-    if (name == '/register')      return _route(const RegisterScreen());
-    if (name == '/business-type') return _route(const BusinessTypeScreen());
-    if (name == '/role-select')   return _route(const RoleSelectionScreen());
+    // ── Always-accessible ─────────────────────────────────────────────────────
+    if (name == '/login')           return _route(const LoginScreen());
+    if (name == '/register')        return _route(const RegisterScreen());
+    if (name == '/business-type')   return _route(const BusinessTypeScreen());
+    if (name == '/role-select')     return _route(const RoleSelectionScreen());
+    if (name == '/business-select') return _route(const BusinessSelectorScreen());
 
+    // ── Branch select — passes Business argument through route settings ───────
+    if (name == '/branch-select') {
+      return MaterialPageRoute(
+        builder:  (_) => const BranchSelectorScreen(),
+        settings: settings,
+      );
+    }
+
+    // ── No context yet ────────────────────────────────────────────────────────
     if (featureManager == null) {
       final user = _ref.read(authStateProvider).value;
-      if (user != null) {
-        return _route(const _PendingPosScreen());
-      }
-      return _route(const LoginScreen());
+      return user != null
+          ? _route(const BusinessSelectorScreen())
+          : _route(const LoginScreen());
     }
 
     final fm = featureManager!;
@@ -76,11 +92,9 @@ class AppRouter {
     if (name == '/tables'    && !fm.hasFeature('tables'))    return _pos(fm);
     if (name == '/credits'   && !fm.hasFeature('credits'))   return _pos(fm);
 
-    // ── Tab permission guards ─────────────────────────────────────────────────
+    // ── Permission guards ─────────────────────────────────────────────────────
     final requiredTab = _tabForRoute[name];
-    if (requiredTab != null && !_canAccessTab(requiredTab)) {
-      return _pos(fm);
-    }
+    if (requiredTab != null && !_canAccessTab(requiredTab)) return _pos(fm);
 
     // ── Protected routes ──────────────────────────────────────────────────────
     return switch (name) {
@@ -94,38 +108,9 @@ class AppRouter {
     };
   }
 
-  MaterialPageRoute _route(Widget page) =>
+  MaterialPageRoute<dynamic> _route(Widget page) =>
       MaterialPageRoute(builder: (_) => page);
 
-  MaterialPageRoute _pos(FeatureManager fm) =>
+  MaterialPageRoute<dynamic> _pos(FeatureManager fm) =>
       _route(POSScreen(featureManager: fm));
-}
-
-class _PendingPosScreen extends ConsumerStatefulWidget {
-  const _PendingPosScreen();
-  @override
-  ConsumerState<_PendingPosScreen> createState() => _PendingPosScreenState();
-}
-
-class _PendingPosScreenState extends ConsumerState<_PendingPosScreen> {
-  bool _navigated = false; // ← fires exactly once
-
-  @override
-  Widget build(BuildContext context) {
-    final featureManager = ref.watch(featureManagerProvider);
-
-    if (featureManager != null && !_navigated) {
-      _navigated = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          Navigator.pushNamedAndRemoveUntil(context, '/pos', (_) => false);
-        }
-      });
-    }
-
-    return const Scaffold(
-      backgroundColor: Color(0xFF0F1117),
-      body: Center(child: CircularProgressIndicator(color: Color(0xFF6C63FF))),
-    );
-  }
 }

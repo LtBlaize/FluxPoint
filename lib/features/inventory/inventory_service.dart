@@ -7,6 +7,7 @@ import '../../core/services/local_db_service.dart';
 import '../../core/services/sync_queue_service.dart';
 import '../../features/auth/auth_provider.dart';
 import '../../core/providers/product_provider.dart'; // ✅ REQUIRED IMPORT
+import '../../core/providers/app_context_provider.dart';
 
 // ── InventoryEntry ────────────────────────────────────────────────────────────
 
@@ -177,14 +178,7 @@ class InventoryNotifier extends StateNotifier<InventoryState> {
           .eq('is_active', true)
           .order('name');
 
-      final config = await _client
-          .from('business_configs')
-          .select('low_stock_threshold')
-          .eq('business_id', _businessId)
-          .maybeSingle();
-
-      final threshold = (config?['low_stock_threshold'] as int?) ?? 5;
-
+      final threshold = _ref.read(appContextProvider)?.activeConfig.lowStockThreshold ?? 5;
       final products = (rows as List)
           .map((row) => Product.fromMap(row as Map<String, dynamic>))
           .toList();
@@ -418,8 +412,7 @@ class InventoryNotifier extends StateNotifier<InventoryState> {
 final inventoryProvider =
     StateNotifierProvider<InventoryNotifier, InventoryState>((ref) {
   final client = ref.watch(supabaseClientProvider);
-  final profile = ref.watch(profileProvider).asData?.value;
-  final businessId = profile?.businessId ?? '';
+  final businessId = ref.watch(appContextProvider)?.businessId ?? '';
   final local = ref.read(localDbServiceProvider);
   final syncQueue = ref.read(syncQueueServiceProvider);
 

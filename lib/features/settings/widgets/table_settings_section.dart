@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../tables/table_provider.dart';
 import '../../../features/auth/auth_provider.dart';
 import '../../../shared/widgets/app_colors.dart';
+import '../../../core/providers/app_context_provider.dart';
 
 class TableSettingsSection extends ConsumerStatefulWidget {
   const TableSettingsSection({super.key});
@@ -23,40 +24,43 @@ class _TableSettingsSectionState extends ConsumerState<TableSettingsSection> {
   }
 
   Future<void> _addTable() async {
-    final name = _nameController.text.trim();
-    if (name.isEmpty) return;
+  final name = _nameController.text.trim();
+  if (name.isEmpty) return;
 
-    final tables = ref.read(tableProvider).tables;
-    final duplicate = tables.any(
-      (t) => t.name.toLowerCase() == name.toLowerCase(),
+  final tables = ref.read(tableProvider).tables;
+  final duplicate = tables.any(
+    (t) => t.name.toLowerCase() == name.toLowerCase(),
+  );
+  if (duplicate) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('"$name" already exists')),
     );
-    if (duplicate) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('"$name" already exists')),
-      );
-      return;
-    }
-
-    setState(() => _adding = true);
-    try {
-      final businessId =
-          ref.read(profileProvider).asData?.value?.businessId;
-      if (businessId == null) return;
-
-      final client = ref.read(supabaseClientProvider);
-      await client.from('restaurant_tables').insert({
-        'business_id': businessId,
-        'table_number': name,
-        'is_active': true,
-        'is_occupied': false,
-      });
-
-      _nameController.clear();
-      await ref.read(tableProvider.notifier).refresh();
-    } finally {
-      if (mounted) setState(() => _adding = false);
-    }
+    return;
   }
+
+  setState(() => _adding = true);
+  try {
+    // BEFORE (broken):
+    // final businessId = ref.read(profileProvider).asData?.value?.businessId;
+
+    // AFTER (correct):
+    final businessId = ref.read(appContextProvider)?.businessId;
+    if (businessId == null) return;
+
+    final client = ref.read(supabaseClientProvider);
+    await client.from('restaurant_tables').insert({
+      'business_id': businessId,
+      'table_number': name,
+      'is_active': true,
+      'is_occupied': false,
+    });
+
+    _nameController.clear();
+    await ref.read(tableProvider.notifier).refresh();
+  } finally {
+    if (mounted) setState(() => _adding = false);
+  }
+}
 
   @override
   Widget build(BuildContext context) {

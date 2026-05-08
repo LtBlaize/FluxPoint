@@ -1,15 +1,16 @@
 // lib/features/auth/business_type_screen.dart
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'auth_provider.dart';
-import 'register_screen.dart';
+
+import '../../config/app_router.dart';
+import '../../main.dart';
+import '../../shared/widgets/app_button.dart';
+import '../../shared/widgets/app_colors.dart';
 import 'widgets/auth_text_field.dart';
 import 'widgets/business_type_card.dart';
-import '../../shared/widgets/app_colors.dart';
-import '../../shared/widgets/app_button.dart';
-import '../../config/app_router.dart';
-import '../../main.dart'; // for DeviceRole + deviceRoleProvider
+import 'auth_provider.dart';
 
 class BusinessTypeScreen extends ConsumerStatefulWidget {
   const BusinessTypeScreen({super.key});
@@ -29,16 +30,16 @@ class _BusinessTypeScreenState extends ConsumerState<BusinessTypeScreen> {
 
   static const _options = [
     _BusinessOption(
-      type: 'restaurant',
-      label: 'Restaurant / Food Service',
+      type:        'restaurant',
+      label:       'Restaurant / Food Service',
       description: 'Table management, kitchen display, dine-in & takeout orders.',
-      icon: Icons.restaurant_rounded,
+      icon:        Icons.restaurant_rounded,
     ),
     _BusinessOption(
-      type: 'retail',
-      label: 'Retail Store',
+      type:        'retail',
+      label:       'Retail Store',
       description: 'Barcode scanning, inventory tracking, walk-in sales.',
-      icon: Icons.storefront_rounded,
+      icon:        Icons.storefront_rounded,
     ),
   ];
 
@@ -75,8 +76,6 @@ class _BusinessTypeScreenState extends ConsumerState<BusinessTypeScreen> {
     }
 
     final ownerPin = ref.read(pendingOwnerPinProvider) ?? '0000';
-
-    // Get the navigator now, before any async gaps
     final nav = ref.read(appRouterProvider).navigatorKey.currentState;
     if (nav == null) {
       setState(() => _error = 'Navigation error. Please restart the app.');
@@ -85,7 +84,7 @@ class _BusinessTypeScreenState extends ConsumerState<BusinessTypeScreen> {
 
     setState(() {
       _isLoading = true;
-      _error = null;
+      _error     = null;
     });
 
     try {
@@ -97,27 +96,22 @@ class _BusinessTypeScreenState extends ConsumerState<BusinessTypeScreen> {
             ownerPin:     ownerPin,
           );
 
-      // Clear pending state — this also unblocks the auth listener in main.dart
-      // (which skipped navigation while pendingUserIdProvider was set).
-      // We clear it BEFORE navigating so the listener doesn't race us.
+      // Clear pending state before navigating so the auth listener
+      // in main.dart doesn't race us.
       ref.read(pendingUserIdProvider.notifier).state   = null;
       ref.read(pendingOwnerPinProvider.notifier).state = null;
 
-      // ✅ Navigate manually here — the auth listener in main.dart skipped
-      // navigation because pendingUserIdProvider was set during step 1.
-      // Now that the profile row exists in DB, we load it and navigate.
       if (!mounted) return;
 
-      // Invalidate profileProvider so it re-fetches the newly created profile
-      ref.invalidate(profileProvider);
-      final profile      = await ref.read(profileProvider.future);
-      final isRestaurant = profile?.businessType?.isRestaurant ?? false;
-      final prefs        = await SharedPreferences.getInstance();
-      final savedRole    = prefs.getString('device_role');
+      // For restaurant-type businesses on first launch, pick device role first.
+      // For all others, go straight to business selector — registration also
+      // created a Main Branch, so the user can select it immediately.
+      final isRestaurant = _selectedType == 'restaurant' ||
+          _selectedType == 'cafe' ||
+          _selectedType == 'bar';
 
-      if (profile?.business?.id != null) {
-        await prefs.setString('business_id', profile!.business!.id);
-      }
+      final prefs     = await SharedPreferences.getInstance();
+      final savedRole = prefs.getString('device_role');
 
       if (!mounted) return;
 
@@ -129,10 +123,11 @@ class _BusinessTypeScreenState extends ConsumerState<BusinessTypeScreen> {
           await prefs.setString('device_role', DeviceRole.pos.name);
           ref.read(deviceRoleProvider.notifier).state = DeviceRole.pos;
         }
-        debugPrint('[Registration] Complete → /pos');
-        nav.pushNamedAndRemoveUntil('/pos', (_) => false);
+        // Go to business selector — context is not set yet, user picks
+        // the newly created business + Main Branch there.
+        debugPrint('[Registration] Complete → /business-select');
+        nav.pushNamedAndRemoveUntil('/business-select', (_) => false);
       }
-
     } catch (e) {
       debugPrint('[Registration] completeRegistration error: $e');
       if (mounted) setState(() => _error = _friendlyError(e.toString()));
@@ -164,7 +159,6 @@ class _BusinessTypeScreenState extends ConsumerState<BusinessTypeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Step indicator
                 Row(
                   children: [
                     _StepDot(active: true, done: true),
@@ -190,21 +184,21 @@ class _BusinessTypeScreenState extends ConsumerState<BusinessTypeScreen> {
                 const SizedBox(height: 32),
 
                 AuthTextField(
-                  label: 'YOUR FULL NAME',
-                  hint: 'Juan dela Cruz',
+                  label:      'YOUR FULL NAME',
+                  hint:       'Juan dela Cruz',
                   controller: _fullNameCtrl,
                   prefixIcon: Icons.person_outline_rounded,
-                  validator: (v) =>
+                  validator:  (v) =>
                       (v == null || v.isEmpty) ? 'Enter your name' : null,
                 ),
                 const SizedBox(height: 20),
 
                 AuthTextField(
-                  label: 'BUSINESS NAME',
-                  hint: "Juan's Eatery",
+                  label:      'BUSINESS NAME',
+                  hint:       "Juan's Eatery",
                   controller: _businessNameCtrl,
                   prefixIcon: Icons.business_outlined,
-                  validator: (v) =>
+                  validator:  (v) =>
                       (v == null || v.isEmpty) ? 'Enter business name' : null,
                 ),
                 const SizedBox(height: 28),
@@ -212,9 +206,9 @@ class _BusinessTypeScreenState extends ConsumerState<BusinessTypeScreen> {
                 const Text(
                   'BUSINESS TYPE',
                   style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
+                    fontSize:      13,
+                    fontWeight:    FontWeight.w600,
+                    color:         AppColors.textSecondary,
                     letterSpacing: 0.5,
                   ),
                 ),
@@ -232,28 +226,22 @@ class _BusinessTypeScreenState extends ConsumerState<BusinessTypeScreen> {
                       ),
                     )),
 
-                // Coming soon pill
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: AppColors.surface,
+                    color:        AppColors.surface,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
+                    border:       Border.all(color: AppColors.border),
                   ),
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.add_circle_outline_rounded,
-                        color: AppColors.textSecondary,
-                        size: 18,
-                      ),
+                      Icon(Icons.add_circle_outline_rounded,
+                          color: AppColors.textSecondary, size: 18),
                       const SizedBox(width: 10),
                       Text(
                         'More business types coming soon',
                         style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondary,
-                        ),
+                            fontSize: 13, color: AppColors.textSecondary),
                       ),
                     ],
                   ),
@@ -264,12 +252,12 @@ class _BusinessTypeScreenState extends ConsumerState<BusinessTypeScreen> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.red.withOpacity(0.08),
+                      color:        Colors.red.withOpacity(0.08),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
                       _error!,
-                      style: const TextStyle(color: Colors.red, fontSize: 13),
+                      style:     const TextStyle(color: Colors.red, fontSize: 13),
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -278,9 +266,9 @@ class _BusinessTypeScreenState extends ConsumerState<BusinessTypeScreen> {
                 const SizedBox(height: 28),
 
                 AppButton(
-                  label: _isLoading ? 'Creating…' : 'Create Business',
+                  label:     _isLoading ? 'Creating…' : 'Create Business',
                   onPressed: _isLoading ? null : _submit,
-                  icon: Icons.check_rounded,
+                  icon:      Icons.check_rounded,
                 ),
                 const SizedBox(height: 40),
               ],
@@ -313,13 +301,12 @@ class _BusinessOption {
 class _StepDot extends StatelessWidget {
   final bool active;
   final bool done;
-
   const _StepDot({required this.active, required this.done});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 32,
+      width:  32,
       height: 32,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
@@ -331,9 +318,9 @@ class _StepDot extends StatelessWidget {
             : Text(
                 '2',
                 style: TextStyle(
-                  color: active ? Colors.white : AppColors.textSecondary,
+                  color:      active ? Colors.white : AppColors.textSecondary,
                   fontWeight: FontWeight.w700,
-                  fontSize: 14,
+                  fontSize:   14,
                 ),
               ),
       ),

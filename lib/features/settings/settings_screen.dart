@@ -10,6 +10,7 @@ import '../../features/auth/auth_provider.dart';
 import '../../main.dart';
 import '../../shared/widgets/app_colors.dart';
 
+import '../../core/providers/app_context_provider.dart';
 import 'widgets/general_settings_section.dart';
 import 'widgets/lan_settings_section.dart';
 import 'widgets/printer_settings_section.dart';
@@ -52,13 +53,13 @@ class SettingsScreen extends ConsumerWidget {
           const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (e, _) => Scaffold(body: Center(child: Text('Error: $e'))),
       data: (profile) {
-        final business = profile?.business;
-        if (business == null) {
-          return const Scaffold(
-              body: Center(child: Text('No business found')));
-        }
+        final ctx = ref.watch(appContextProvider);
+          if (ctx == null) {
+            return const Scaffold(
+                body: Center(child: CircularProgressIndicator()));
+          }
 
-        final isRestaurant = business.businessType.isRestaurant;
+        final isRestaurant  = ctx.isRestaurant;
         final activeStaff = ref.watch(activeStaffProvider);
         final staffRole = activeStaff?.role;
         final isOwner = staffRole == StaffRole.owner;
@@ -70,34 +71,23 @@ class SettingsScreen extends ConsumerWidget {
           body: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              // ── General — all POS roles ───────────────────────────────
-              GeneralSettingsSection(business: business),
-
-              // ── LAN — restaurant only ─────────────────────────────────
+              GeneralSettingsSection(business: ctx.activeBusiness),
               if (isRestaurant) ...[
                 const SizedBox(height: 16),
                 _SectionCard(child: const LanSettingsSection()),
               ],
-
               if (isRestaurant && isManager) ...[
                 const SizedBox(height: 16),
                 _SectionCard(child: const TableSettingsSection()),
               ],
-
-              // ── Printer — all POS roles ───────────────────────────────
               const SizedBox(height: 16),
               _SectionCard(child: const PrinterSettingsSection()),
-
-              // ── Staff management — owners only ────────────────────────
               if (isOwner) ...[
                 const SizedBox(height: 16),
                 _SectionCard(child: const StaffSettingsSection()),
               ],
-
-              // ── Device role — always at the bottom ───────────────────
               const SizedBox(height: 16),
               _SectionCard(child: _ChangeRoleSection()),
-
               const SizedBox(height: 32),
             ],
           ),

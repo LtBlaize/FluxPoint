@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../auth/auth_provider.dart';
+import '../../core/providers/app_context_provider.dart';
 
 // ── BusinessConfig model ──────────────────────────────────────────────────────
 class BusinessConfig {
@@ -287,8 +288,8 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
 // ── Providers ─────────────────────────────────────────────────────────────────
 final settingsProvider =
     StateNotifierProvider<SettingsNotifier, SettingsState>((ref) {
-  final client = ref.watch(supabaseClientProvider);
-  final businessId = ref.watch(profileProvider).asData?.value?.businessId;
+  final client     = ref.watch(supabaseClientProvider);
+  final businessId = ref.watch(appContextProvider)?.businessId;
   return SettingsNotifier(client: client, businessId: businessId);
 });
 

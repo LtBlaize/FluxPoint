@@ -9,14 +9,7 @@ import '../../shared/widgets/app_colors.dart';
 import '../../shared/widgets/app_button.dart';
 
 // Stores the pending user ID between step 1 and step 2
-final pendingUserIdProvider = StateProvider<String?>((ref) => null);
 
-// ── FIX: Store the owner PIN between step 1 and step 2 ───────────────────────
-// Previously there was no PIN field on this screen, so pin_hash was stored
-// as an empty default '0000' in completeRegistration. Now the owner sets
-// their PIN on this screen and it's passed through to business_type_screen
-// which calls completeRegistration with the real hashed value.
-final pendingOwnerPinProvider = StateProvider<String?>((ref) => null);
 
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
@@ -75,9 +68,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         );
 
     // Replace sentinel with the real userId
-    ref.read(pendingUserIdProvider.notifier).state   = userId;
-    ref.read(pendingOwnerPinProvider.notifier).state = _pinCtrl.text;
-
+    ref.read(pendingUserIdProvider.notifier).state = userId;
     if (mounted) {
       Navigator.push(
         context,

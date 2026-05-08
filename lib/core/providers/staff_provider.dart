@@ -7,6 +7,8 @@ import '../services/connectivity_service.dart';
 import '../services/local_db_service.dart';
 import '../services/sync_queue_service.dart';
 import '../../features/auth/auth_provider.dart';
+import '../providers/app_context_provider.dart';
+
 
 // ── Staff list ────────────────────────────────────────────────────────────────
 
@@ -14,8 +16,7 @@ final staffListProvider =
     StateNotifierProvider<StaffListNotifier, AsyncValue<List<StaffMember>>>(
         (ref) {
   final client = ref.watch(supabaseClientProvider);
-  final businessId = ref.watch(profileProvider).asData?.value?.businessId;
-  final local = ref.read(localDbServiceProvider);
+final businessId = ref.watch(appContextProvider)?.businessId;  final local = ref.read(localDbServiceProvider);
   final syncQueue = ref.read(syncQueueServiceProvider);
 
   return StaffListNotifier(
@@ -90,11 +91,10 @@ class StaffListNotifier extends StateNotifier<AsyncValue<List<StaffMember>>> {
       if (!hasOwner && !retrying) {
         try {
           final profileRow = await _client
-              .from('profiles')
-              .select('full_name')
-              .eq('business_id', _businessId)
-              .eq('role', 'owner')
-              .maybeSingle();
+            .from('profiles')
+            .select('full_name')
+            .eq('id', _ref.read(appContextProvider)?.userId ?? '')
+            .maybeSingle();
 
           if (profileRow != null) {
             debugPrint(

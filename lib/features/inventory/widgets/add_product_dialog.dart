@@ -5,6 +5,7 @@ import '../../../shared/widgets/app_colors.dart';
 import '../inventory_service.dart';
 import '../../../core/providers/product_provider.dart';
 import '../../../core/models/product.dart';
+import '../../../core/providers/app_context_provider.dart';
 
 class AddProductDialog extends ConsumerStatefulWidget {
 final Product? product;
@@ -65,15 +66,14 @@ void initState() {
   // ── Load categories for this business ──────────────────────────────────────
 
   Future<void> _loadCategories() async {
-    final profile = ref.read(profileProvider).asData?.value;
-    if (profile?.businessId == null) return;
-
+    final ctx = ref.read(appContextProvider);
+    if (ctx == null) return;
     try {
       final client = ref.read(supabaseClientProvider);
       final rows = await client
           .from('categories')
           .select('id, name')
-          .eq('business_id', profile!.businessId!)
+          .eq('business_id', ctx.businessId)
           .eq('is_active', true)
           .order('name');
 
@@ -91,14 +91,14 @@ void initState() {
   // ── Create a new category row then select it ───────────────────────────────
 
   Future<void> _createCategory(String name) async {
-    final profile = ref.read(profileProvider).asData?.value;
-    if (profile?.businessId == null) return;
+    final ctx = ref.read(appContextProvider);
+    if (ctx == null) return;
 
     final client = ref.read(supabaseClientProvider);
     final row = await client
         .from('categories')
         .insert({
-          'business_id': profile!.businessId,
+          'business_id': ctx.businessId,
           'name': name.trim(),
         })
         .select('id, name')
@@ -121,9 +121,9 @@ void initState() {
   Future<void> _save() async {
   if (!_formKey.currentState!.validate()) return;
 
-  final profile = ref.read(profileProvider).asData?.value;
-  if (profile?.businessId == null) {
-    _showError('No business profile found.');
+  final ctx = ref.read(appContextProvider);
+  if (ctx == null) {
+    _showError('No business context found.');
     return;
   }
 
@@ -147,7 +147,7 @@ void initState() {
       // ── Insert ──────────────────────────────────────────────────────
       await client.from('products').insert({
         ...data,
-        'business_id': profile!.businessId,
+        'business_id': ctx.businessId,
         'is_available': true,
         'is_active':    true,
       });

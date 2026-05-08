@@ -3,8 +3,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/credit.dart';
 import '../services/credit_service.dart';
-import '../../features/auth/auth_provider.dart';
-
+import 'app_context_provider.dart';
 final creditCustomersProvider =
     AsyncNotifierProvider<CreditCustomersNotifier, List<CreditCustomer>>(
         CreditCustomersNotifier.new);
@@ -12,17 +11,15 @@ final creditCustomersProvider =
 class CreditCustomersNotifier extends AsyncNotifier<List<CreditCustomer>> {
   @override
   Future<List<CreditCustomer>> build() async {
-    final profile = ref.watch(profileProvider).value;
-    if (profile == null) return [];
-    final businessId = profile.businessId;
-    if (businessId == null) return [];
-    return ref.read(creditServiceProvider).getCustomers(businessId);
+    final ctx = ref.watch(appContextProvider);
+if (ctx == null) return [];
+return ref.read(creditServiceProvider).getCustomers(ctx.businessId);
   }
 
   String get _businessId {
-    final id = ref.read(profileProvider).value?.businessId;
-    if (id == null) throw Exception('No business linked to profile');
-    return id;
+    final ctx = ref.read(appContextProvider);
+    if (ctx == null) throw Exception('No business linked to profile');
+    return ctx.businessId;
   }
 
   Future<CreditCustomer> findOrCreate({

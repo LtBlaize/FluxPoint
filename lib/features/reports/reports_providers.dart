@@ -142,9 +142,11 @@ final reportTabProvider = StateProvider<ReportTab>((ref) => ReportTab.daily);
 final dailyReportProvider =
     FutureProvider.family<DailyReport, DateTime>((ref, date) async {
   final profile = await ref.watch(profileProvider.future);
-  if (profile?.businessId == null) return DailyReport.empty;
-
-  final businessId = profile!.businessId!;
+final businessId = profile?.userBusinesses
+    .where((ub) => ub.isActive && ub.business != null)
+    .firstOrNull
+    ?.businessId;
+if (businessId == null) return DailyReport.empty;
   final isOnline = ref.read(isOnlineProvider);
   final local = ref.read(localDbServiceProvider);
   final dateKey =
@@ -190,9 +192,11 @@ final dailyReportProvider =
 final shiftReportProvider =
     FutureProvider.family<List<ShiftEntry>, DateTime>((ref, date) async {
   final profile = await ref.watch(profileProvider.future);
-  if (profile?.businessId == null) return [];
-  final businessId = profile!.businessId!;
-
+  final businessId = profile?.userBusinesses
+      .where((ub) => ub.isActive && ub.business != null)
+      .firstOrNull
+      ?.businessId;
+  if (businessId == null) return [];
   final shiftService = ref.read(shiftServiceProvider);
 
   final dayStart = DateTime(date.year, date.month, date.day).toUtc();

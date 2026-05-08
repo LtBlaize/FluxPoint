@@ -9,20 +9,19 @@ import '../services/connectivity_service.dart';
 import '../services/local_db_service.dart';
 import '../services/sync_queue_service.dart';
 import '../../features/auth/auth_provider.dart';
-
+import '../providers/app_context_provider.dart';
 
 
 // ── Product list ──────────────────────────────────────────────────────────────
 
 
 final productListProvider = StreamProvider<List<Product>>((ref) async* {
-  final profile = await ref.watch(profileProvider.future);
-  if (profile?.businessId == null) {
-    yield [];
-    return;
-  }
-
-  final businessId = profile!.businessId!;
+  final ctx = ref.watch(appContextProvider);
+    if (ctx == null) {
+      yield [];
+      return;
+    }
+    final businessId = ctx.businessId;
   final local = ref.read(localDbServiceProvider);
   final client = ref.watch(supabaseClientProvider);
 
@@ -134,11 +133,11 @@ class _AppLifecycleObserver extends WidgetsBindingObserver {
 // ── Category list ─────────────────────────────────────────────────────────────
 
 final categoryListProvider = FutureProvider<List<String>>((ref) async {
-  final profile = await ref.watch(profileProvider.future);
-  if (profile?.businessId == null) return [];
+  final ctx = ref.watch(appContextProvider);
+  if (ctx == null) return [];
 
   final client = ref.watch(supabaseClientProvider);
-  final businessId = profile!.businessId!;
+  final businessId = ctx.businessId;
 
   try {
     final rows = await client

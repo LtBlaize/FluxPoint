@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../features/auth/auth_provider.dart';
+import '../../core/providers/app_context_provider.dart';
 
 enum TableStatus { available, occupied, reserved }
 
@@ -165,8 +166,8 @@ class TableNotifier extends StateNotifier<TableState> {
 
 final tableProvider =
     StateNotifierProvider<TableNotifier, TableState>((ref) {
-  final client = ref.watch(supabaseClientProvider);
-  final businessId = ref.watch(profileProvider).asData?.value?.businessId;
+  final client     = ref.watch(supabaseClientProvider);
+  final businessId = ref.watch(appContextProvider)?.businessId;
   return TableNotifier(client: client, businessId: businessId);
 });
 
